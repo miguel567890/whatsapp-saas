@@ -6,6 +6,7 @@ import { decide, applyTransition } from "./decision-engine";
 import type { ToolContext } from "@/features/tools/core/tool";
 import { resolveSystemPrompt } from "./prompt-resolver";
 import { buildSystemPrompt } from "./prompt-builder";
+import { PUBLIC_SITE_URL } from "@/features/booking/lib/public-slug";
 import { getActiveAgent } from "@/features/agents/services/active-agent";
 import { maybeAutoProcess } from "@/features/agents/services/auto-tagging";
 import {
@@ -334,7 +335,7 @@ export async function processNextBatch(): Promise<ProcessBatchResult> {
     // The active agent (if any) selects its mode-scoped published prompt; the
     // resolver falls back to the global prompt when there is no active agent.
     const activeAgent = await getActiveAgent(batch.workspace_id);
-    const [resolvedPrompt, businessInfo, kbResults, kbLinks] =
+    const [resolvedPrompt, businessInfo, kbResults, kbLinks, bookingLink] =
       await Promise.all([
         resolveSystemPrompt(
           batch.workspace_id,
@@ -343,6 +344,7 @@ export async function processNextBatch(): Promise<ProcessBatchResult> {
         getBusinessInfo(batch.workspace_id),
         searchKb(batch.workspace_id, mergedText, 3),
         listKbSourceLinks(batch.workspace_id),
+        getPublicBookingLink(batch.workspace_id, supabase),
       ]);
 
     const kbContext = [
@@ -380,6 +382,7 @@ export async function processNextBatch(): Promise<ProcessBatchResult> {
         agentName: activeAgent?.name ?? null,
         businessName: structured?.name ?? null,
         contactName: null,
+        bookingLink,
       },
     });
 
@@ -799,5 +802,26 @@ async function executeSetterPostAction(p: PostActionParams): Promise<void> {
       "[setter] post_action error:",
       err instanceof Error ? err.message : err,
     );
+  }
+}
+
+/**
+ * Enlace público de reservas (holacitaya.app/<slug>) si el negocio tiene la
+ * página activa; si no, null y la recepcionista reserva por chat como siempre.
+ */
+async function getPublicBookingLink(
+  workspaceId: string,
+  supabase: ReturnType<typeof svc>,
+): Promise<string | null> {
+  try {
+    const { data } = await supabase
+      .from("booking_settings")
+      .select("public_enabled, public_slug")
+      .eq("workspace_id", workspaceId)
+      .maybeSingle();
+    if (!data?.public_enabled || !data.public_slug) return null;
+    return `${PUBLIC_SITE_URL.replace(/\/+$/, "")}/${data.public_slug}`;
+  } catch {
+    return null;
   }
 }

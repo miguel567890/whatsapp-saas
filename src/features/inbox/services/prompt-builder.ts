@@ -22,6 +22,8 @@ export interface SystemPromptVars {
   agentName?: string | null;
   businessName?: string | null;
   contactName?: string | null;
+  /** Enlace público de reservas del negocio (holacitaya.app/<slug>), si está activo. */
+  bookingLink?: string | null;
 }
 
 export interface BuildSystemPromptParts {
@@ -65,7 +67,24 @@ export function substituteVars(text: string, vars?: SystemPromptVars): string {
   return text
     .replaceAll("{{agent_name}}", vars.agentName ?? "")
     .replaceAll("{{business_name}}", vars.businessName ?? "")
-    .replaceAll("{{contact.name}}", vars.contactName ?? "");
+    .replaceAll("{{contact.name}}", vars.contactName ?? "")
+    .replaceAll("{{booking_link}}", vars.bookingLink ?? "");
+}
+
+// Reservar por la web cuesta 2-3 mensajes de WhatsApp; por chat, 6-10.
+// Por eso, si el negocio tiene la página pública activa, el enlace va primero.
+function buildBookingLinkBlock(link: string | null | undefined): string {
+  const url = link?.trim();
+  if (!url) return "";
+  return (
+    "## Reservar por la web (tiene prioridad sobre los pasos para dar cita)\n" +
+    `Enlace de reservas del negocio: ${url}\n` +
+    "- Cuando alguien quiera pedir cita, mándale este enlace en tu primer mensaje, en una o dos frases: " +
+    "ahí elige servicio, profesional, día y hora, y le llega la confirmación por WhatsApp.\n" +
+    "- Si ya ha dicho servicio o día, puedes nombrarlo, pero no le preguntes nada más: manda el enlace.\n" +
+    "- Solo das la cita por chat (con las herramientas de agenda) si el cliente dice que no puede o no quiere usar el enlace, o si ya te ha dado servicio, día y hora concretos.\n" +
+    "- Para cambiar o cancelar una cita, usa las herramientas de agenda como siempre."
+  );
 }
 
 function buildGuardrailsBlock(g: PromptGuardrails | null | undefined): string {
@@ -102,6 +121,7 @@ export function buildSystemPrompt(parts: BuildSystemPromptParts): string {
 
   const base = substituteVars(parts.promptBase, parts.vars);
   const guardrailsBlock = buildGuardrailsBlock(parts.guardrails);
+  const bookingBlock = buildBookingLinkBlock(parts.vars?.bookingLink);
 
   return [
     parts.nowContext,
@@ -110,6 +130,7 @@ export function buildSystemPrompt(parts: BuildSystemPromptParts): string {
     parts.kbContext ?? "",
     styleBlock,
     base,
+    bookingBlock,
     WHATSAPP_FORMAT_NOTE,
     MEDIA_CAPABILITY_NOTE,
     guardrailsBlock,
